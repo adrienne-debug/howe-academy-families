@@ -4,7 +4,8 @@
 
 
 
-const CACHE = 'ha-shell-v1';
+const SITE = (() => { try { return new URL(self.registration.scope).pathname; } catch (e) { return '/'; } })();
+const CACHE = 'ha-shell-v2:' + SITE;
 const FALLBACK = 'ha-index-fallback';
 const CFG_FALLBACK = 'ha-family-config-fallback';   
 
@@ -39,7 +40,7 @@ self.addEventListener('activate', (e) => {
   e.waitUntil((async () => {
     await self.clients.claim();               
     const keys = await caches.keys();          
-    await Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k)));
+    await Promise.all(keys.filter(k => k !== CACHE && /^ha-shell-v\d+:/.test(k) && k.slice(k.indexOf(':') + 1) === SITE).map(k => caches.delete(k)));
   })());
 });
 
