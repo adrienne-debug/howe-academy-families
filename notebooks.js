@@ -9768,6 +9768,7 @@
           var its = Object.keys(L.items || {}).map(function (id) { return Object.assign({ id: id }, L.items[id]); })
             .filter(function (it) { return it && (it.text || it.pic); }).sort(ladByO);   
           lv[k] = { lv: k, label: L.label || ladWord(k), bank: false, items: its };
+          var stId = (typeof ladStartOf === "function") ? ladStartOf(L, its) : null; if (stId) lv[k].startId = stId;   
           order.push(k);
         } else if (banks[k]) {
           lv[k] = { lv: k, label: ladWord(k), bank: true, items: [] };
@@ -9791,6 +9792,51 @@
     if (!L || L.bank) return [];
     return opt ? L.items : L.items.filter(function (it) { return !it.opt; });
   }
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  function ladStartOf(L, its) {   
+    var n = parseInt(L && L.start, 10); if (!(n > 0)) return null;
+    for (var j = 1; j < its.length; j++) { if ((its[j].o || 0) === n) return its[j].id; }
+    return null;
+  }
+  function ladStartAt(track, lv, opt) {   
+    var L = track && track.levels[lv]; if (!L || L.bank || !L.startId) return 0;
+    var list = ladList(track, lv, opt);
+    for (var j = 0; j < list.length; j++) { if (list[j].id === L.startId) return j; }
+    return 0;
+  }
+  function ladHops(track) { return !!track && track.order.some(function (k) { return !!track.levels[k].startId; }); }
+  
+  function ladStepHop(track, p, opt) {
+    var q = ladSettle(track, p.lv, p.i + 1, opt);
+    if (!q.stop && !q.end && q.lv !== p.lv && q.i === 0) q = { lv: q.lv, i: ladStartAt(track, q.lv, opt) };
+    return q;
+  }
+  
+  function ladAfterHop(track, c, k, opt, plain) {
+    if (!ladHops(track)) return plain;
+    if (c.hop !== 1) {   
+      if (!plain.stop && !plain.end && plain.lv !== c.lv && plain.i === 0) return { lv: plain.lv, i: ladStartAt(track, plain.lv, opt) };
+      return plain;
+    }
+    var p = ladSettle(track, c.lv, c.from, opt, c.opt);
+    for (var s = 0; s < k && !p.stop && !p.end; s++) p = ladStepHop(track, p, opt);
+    return p;
+  }
+  
   
   function ladderLevels(track, opt) {
     if (!track) return [];
@@ -9832,6 +9878,7 @@
     var o = (typeof cur.opt === "boolean") ? cur.opt : f >= ladList(track, cur.lv, false).length;   
     var r = { week: w, lv: cur.lv, from: f, adv: (a == null || a < 0) ? 0 : a, opt: o };
     var ld = ladLead(track, cur.lead); if (ld) r.lead = ld;   
+    if (cur.hop === 1) r.hop = 1;   
     return r;
   }
   
@@ -9850,7 +9897,8 @@
   }
   function ladAfter(track, c, opt) {   
     var k = c.lead ? Math.max(0, c.adv - c.lead.length) : c.adv;
-    return ladSettle(track, c.lv, c.from + k, opt, c.opt);
+    var plain = ladSettle(track, c.lv, c.from + k, opt, c.opt);
+    return (typeof ladAfterHop === "function") ? ladAfterHop(track, c, k, opt, plain) : plain;   
   }
   
   function ladderWhere(track, state) {
@@ -9858,7 +9906,7 @@
     if (!track) return null;
     var c = ladCur(track, state.cur), p;
     if (c) p = ladAfter(track, c, !!state.opt);   
-    else if (state.lv && track.levels[state.lv]) p = ladSettle(track, state.lv, 0, !!state.opt);
+    else if (state.lv && track.levels[state.lv]) p = ladSettle(track, state.lv, (typeof ladStartAt === "function") ? ladStartAt(track, state.lv, !!state.opt) : 0, !!state.opt);   
     else return null;
     return ladPlace(track, p, !!state.opt, !!c);
   }
@@ -9880,11 +9928,13 @@
     wk = ladInt(String(wk == null ? "" : wk).replace(/\D/g, "")) || 1;
     n = ladInt(n); if (!(n > 0)) n = LADDER_PER_WEEK[track.kind] || 1;
     var opt = !!state.opt, c = ladCur(track, state.cur), p;
+    var hops = (typeof ladHops === "function") && ladHops(track);   
+    var hop = hops && (!c || wk !== c.week || c.hop === 1);   
     if (c) {
       if (wk === c.week) p = ladSettle(track, c.lv, c.from, opt, c.opt);
       else if (wk > c.week) p = ladAfter(track, c, opt);   
-      else p = ladSettle(track, c.lv, Math.max(0, c.from - n * (c.week - wk)), opt, c.opt);
-    } else if (state.lv && track.levels[state.lv]) p = ladSettle(track, state.lv, 0, opt);
+      else p = ladSettle(track, c.lv, Math.max((hops && c.hop === 1 && c.from >= ladStartAt(track, c.lv, opt)) ? ladStartAt(track, c.lv, opt) : 0, c.from - n * (c.week - wk)), opt, c.opt);   
+    } else if (state.lv && track.levels[state.lv]) p = ladSettle(track, state.lv, hops ? ladStartAt(track, state.lv, opt) : 0, opt);   
     else return out;
     var start = p, lead = (c && c.lead && wk === c.week) ? c.lead : null;   
     if (lead) lead.forEach(function (e) {
@@ -9894,13 +9944,14 @@
     while (out.items.length < n && !p.stop && !p.end) {
       var list = ladList(track, p.lv, opt), L = track.levels[p.lv];
       out.items.push({ lv: p.lv, label: L.label, i: p.i, num: p.i + 1, of: list.length, id: list[p.i].id, item: list[p.i] });
-      p = ladSettle(track, p.lv, p.i + 1, opt);
+      p = hop ? ladStepHop(track, p, opt) : ladSettle(track, p.lv, p.i + 1, opt);   
     }
     if (out.items.length < n && p.stop) out.stop = { lv: p.stop, label: track.levels[p.stop].label, bank: true };
     if (out.items.length < n && p.end) out.end = true;
     out.cursor = start.stop ? { week: wk, lv: start.stop, from: 0, adv: 0, opt: opt }
       : { week: wk, lv: start.lv, from: start.i, adv: out.items.length, opt: opt };
     if (lead && !start.stop) out.cursor.lead = lead;   
+    if (hop) out.cursor.hop = 1;   
     return out;
   }
   
@@ -12830,6 +12881,174 @@
       rows.map(function (r) { return '<div class="gvl-ans" style="border:1.5px solid ' + T.GL + ';border-radius:10px;padding:9px 14px;background:#fff;"><b>' + r[0] + ', box by box:</b> ' + r[1].map(function (bx, i) { return "(" + (i + 1) + ") " + bx.ans; }).join("; ") + '.</div>\n'; }).join("") + '</div>\n</div>';
     return out;
   }
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  var FF_BANDS = { "5-6": 1, "7-8": 1 }, ffBand = "", FF_INK = "#1e293b";
+  var ffGen0 = (typeof generateLibrary === "function") ? generateLibrary : null;
+  if (ffGen0) generateLibrary = function (ctx, band) { var was = ffBand; ffBand = band; try { return ffGen0(ctx, band); } finally { ffBand = was; } };
+  function ffOn() { return !!FF_BANDS[ffBand]; }
+  function ffLines(n, h) { var s = ""; for (var i = 0; i < n; i++) s += '<div class="ff-line" style="flex-shrink:0;height:' + h + 'px;border-bottom:2px solid ' + FF_INK + ';"></div>'; return s; }
+  function ffAsk(t) { return '    <div class="ff-ask" style="font-size:14.5px;font-weight:700;line-height:1.35;color:' + FF_INK + ';margin-top:7px;">' + t + '</div>\n'; }
+  function ffHead(t) { return '    <div style="flex-shrink:0;font-size:13.5px;font-weight:800;line-height:1.35;color:' + lbT().GM + ';">' + t + '</div>\n'; }
+  function ffBox(cls, grow, inner) {
+    return '  <div class="ff-box ' + cls + '" style="' + (grow ? 'flex:1 1 0;min-height:' + grow + 'px;overflow:hidden;display:flex;flex-direction:column;' : 'flex-shrink:0;') +
+      'border:2px solid ' + lbT().GL + ';border-radius:12px;padding:7px 14px 10px;background:#fff;">\n' + inner + '  </div>\n';
+  }
+
+  
+  var FF_LAU_OWN = {
+    fits: "Write a sentence of your own that uses one of the words in the ovals.",
+    perfect: "Write a sentence of your own in one of these tenses. Under it, write which tense you used.",
+    shift: "Write a sentence of your own with two verbs. Keep both in the same tense.",
+    fixtense: "Write a sentence of your own with two verbs. Keep both in the same tense.",
+    coordsub: "Write a sentence of your own with a conjunction. Circle it and write which kind it is.",
+    subconj: "Write a sentence of your own with a subordinating conjunction. Circle it.",
+    pair: "Write a sentence of your own with a conjunction pair. Circle both parts.",
+    join: "Write two short sentences of your own. Then write them joined into one.",
+    indep: "Write one independent clause and one dependent clause of your own. Label each.",
+    depcl: "Write a sentence of your own with a dependent clause. Underline the clause.",
+    relcl: "Write a sentence of your own with a relative clause. Underline the clause.",
+    fault: "Write one whole sentence of your own: not a fragment, not a run-on, no comma splice.",
+    splice: "Write two sentences of your own that belong together. Join them a right way.",
+    fragjoin: "Write a fragment of your own. Then write it as a whole sentence.",
+    comma: "Write a sentence of your own that needs a comma. Put the comma in.",
+    needcomma: "Write a sentence of your own that needs a comma. Put the comma in.",
+    title: "Write the title of a book you like and the title of a song or a poem you like, each the right way.",
+    semicomma: "Write a sentence of your own that uses a semicolon.",
+    addsemi: "Write a sentence of your own that uses a semicolon.",
+    addcolon: "Write a sentence of your own that uses a colon.",
+    colonno: "Write a sentence of your own that uses a colon.",
+    pcase: "Write a sentence of your own with a pronoun. Circle the pronoun and write its case.",
+    ante: "Write a sentence of your own with a pronoun. Circle its antecedent.",
+    clearpron: "Write a sentence of your own where it is clear who or what the pronoun stands for.",
+    appos: "Write a sentence of your own with an appositive. Underline it.",
+    twocommas: "Write a sentence of your own with extra words that need commas around them.",
+    commasno: "Write a sentence of your own with extra words that need commas around them.",
+    dashes: "Write a sentence of your own with extra words set off by two dashes.",
+    gerund: "Write a sentence of your own with a gerund. Circle it.",
+    infin: "Write a sentence of your own with an infinitive. Circle it.",
+    partic: "Write a sentence of your own with a participial phrase. Underline it.",
+    gerpart: "Write a sentence of your own with a word that ends in -ing. Is it a gerund or a participle? Write which.",
+    voice: "Write a sentence of your own in the active voice.",
+    active: "Write a sentence of your own in the active voice.",
+    modclear: "Write a sentence of your own. Put the describing words right next to what they describe.",
+    fixmod: "Write a sentence of your own. Put the describing words right next to what they describe.",
+    parallel: "Write a sentence of your own with a list of three things. Make the parts of the list match.",
+    makepar: "Write a sentence of your own with a list of three things. Make the parts of the list match."
+  };
+  
+  function ffLauLeft(w) {
+    var room = w.words.length ? LAU_ROOM - 2.5 : LAU_ROOM, kinds = {};
+    w.jobs.forEach(function (j) { room -= LAU_KINDS[j.ki].w + (kinds[j.k] ? 0 : 1.5); kinds[j.k] = 1; });
+    return room;
+  }
+  var FF_LAU_HIDE = 260;   
+  function ffLauFill(w) {
+    var left = ffLauLeft(w); if (!ffOn() || !w.jobs.length) return "";
+    var kinds = [], h = "", own = "";
+    w.jobs.forEach(function (j) { if (kinds.indexOf(j.k) < 0 && FF_LAU_OWN[j.k] && kinds.every(function (k) { return FF_LAU_OWN[k] !== FF_LAU_OWN[j.k]; })) kinds.push(j.k); });
+    if (left >= 16) kinds.slice(0, left >= 21 ? 2 : 1).forEach(function (k) { own += ffAsk(FF_LAU_OWN[k]).replace('class="ff-ask"', 'class="ff-ask" data-k="' + k + '"') + '    ' + ffLines(2, 30) + '\n'; });
+    if (left >= 24) own += ffAsk("📖 Open a book you are reading. Find one sentence like the ones on this page. Copy it here.").replace('class="ff-ask"', 'class="ff-ask ff-hunt"') + '    ' + ffLines(2, 30) + '\n';
+    if (own) h += ffBox("ff-own", 0, ffHead("✍️ Now you — use what these cards teach.") + own);
+    h += '  <div class="ff-slot" style="flex:1 1 0;min-height:0;container-type:size;container-name:ffw;display:flex;flex-direction:column;">\n' + ffBox("ff-write", 1, ffHead("📝 Put it to work — write 4 or 5 sentences about something you did this week. Use what this page practiced at least two times, and circle each place you used it. Then read it to a grown-up.") +
+      '    <div style="flex:1 1 0;min-height:0;overflow:hidden;display:flex;flex-direction:column;">' + ffLines(14, 29).split("flex-shrink:0;height:29px;").join("flex:1 0 29px;") + '</div>\n' +
+      '    <div class="ff-check" style="flex-shrink:0;font-size:12.5px;font-weight:700;color:' + FF_INK + ';margin-top:9px;">Check your work: &nbsp;☐ capital letters &nbsp; ☐ end marks &nbsp; ☐ I circled where I used it &nbsp; ☐ I read it out loud</div>\n').replace("min-height:1px;", "min-height:0;") +
+      '  <style>@container ffw (max-height:' + FF_LAU_HIDE + 'px){.ff-write{display:none!important}}</style></div>\n';
+    return h;
+  }
+  var ffLauPage0 = (typeof lauLbPage === "function") ? lauLbPage : null, ffLauGuide0 = (typeof lauLbGuide === "function") ? lauLbGuide : null;
+  if (ffLauPage0) lauLbPage = function (o, w) {
+    var add = ffLauFill(w); if (!add) return ffLauPage0(o, w);
+    return lbPage("Upper grammar — Week " + o.wn, lbEsc(o.name) + "’s notebook · " + lbEsc(o.grade), "Upper grammar", "Week " + o.wn, lbEsc(o.weekDates || ""),
+      '<div style="flex:1;min-height:0;display:flex;flex-direction:column;gap:8px;justify-content:flex-start;">\n' + lauBody(w, [lbT().GM, lbT().GL]) + add + '</div>\n', [lbEsc(o.name) + " · Upper grammar", "Week " + o.wn]);
+  };
+  if (ffLauGuide0) lauLbGuide = function (w) {
+    var g = ffLauGuide0(w); if (!ffLauFill(w)) return g;
+    return [g[0], g[1] + " The ✍️ Now you and 📝 Put it to work boxes are your child’s own writing with what these cards teach: any correct sentence counts."];
+  };
+
+  
+  var FF_LNA = {
+    sc: ["Find 3 flat shapes around you (a book cover, a plate, a sign). Write each thing and how many sides it has.", "Draw a shape of your own with straight sides. Write how many sides and corners it has."],
+    eq: ["Find something cut into equal parts (a window, a bar, a door with panels). Write what it is and how many parts.", "Draw a shape. Cut it into equal parts. Write how many parts there are."],
+    pr: ["Find 2 more boxes in the house. Write what each one holds and how many faces it has.", "Draw one of the boxes you found."],
+    ln: ["Find 2 straight edges around you. Measure each with a ruler. Write what it is and how long.", "Draw a picture made only of straight lines. Use a ruler."],
+    pp: ["Look at a door, a window or a shelf. Write where you see lines like the pairs on this page.", "Draw a window with a ruler. Mark two lines that are a pair like the ones on this page."],
+    an: ["Find 3 angles around you (the corner of a book, open scissors, a roof). Write where each one is.", "Open a book a little, then wide. Draw the two angles it makes."],
+    tr: ["Find a triangle around you or outside (a roof, a sign, a slice). Write what it is.", "Draw the triangle you found. Mark the sides that are the same length."],
+    sy: ["Write your name in capital letters. Circle each letter that has a line of symmetry.", "Draw half of a picture on one side of a line (a butterfly, a face). Then draw the other half to match."],
+    tu: ["Face a wall. Make each turn on this page. Write what you face after each one.", "Draw a clock hand that points up. Draw where it points after each turn on this page."],
+    dg: ["Open a door a little, then halfway, then all the way. Write your best guess for each angle in degrees.", "Draw any angle with a ruler. Write your best guess for its degrees."],
+    qf: ["Find 3 four-sided shapes around you. Write each thing and the name of its shape.", "Draw a four-sided shape with a ruler. Write its name and how you know."],
+    tk: ["Find a triangle around you or outside (a roof, a sign, a slice). Write what it is.", "Draw the triangle you found. Write what kind it is and how you know."],
+    sm: ["Write your name in capital letters. Circle each letter that has a line of symmetry.", "Draw a shape of your own that has a line of symmetry. Draw the line."],
+    srt: ["Pick one sentence in the box above. Find a real thing that shows your answer. Write what it is.", "Pick another sentence on this page. Draw a shape that shows your answer. Write why."],
+    asm: ["Find a triangle around you or outside. Write what it is and which of its angles looks biggest.", "Draw any triangle with a ruler. Write your best guess for each angle. Add the three."],
+    sol: ["Find 3 things in the house shaped like the solids on this page. Write them.", "Draw one of the things you found. Count again on the real thing: does it match your answers?"]
+  };
+  function ffLnaFill(w) {
+    if (!ffOn() || !w || !Array.isArray(w.boxes) || !w.boxes.length || w.boxes.length > 2) return [];
+    var kinds = []; w.boxes.forEach(function (b) { if (FF_LNA[b.kind] && kinds.indexOf(b.kind) < 0 && kinds.every(function (k) { return FF_LNA[k][0] !== FF_LNA[b.kind][0]; })) kinds.push(b.kind); });
+    if (!kinds.length) return [];
+    var find = ffBox("ff-find", 0, ffHead("🔎 Find it around you — real things, not pictures.") +
+      kinds.map(function (k) { return ffAsk(FF_LNA[k][0]).replace('class="ff-ask"', 'class="ff-ask" data-k="' + k + '"') + '    ' + ffLines(1, 30) + '\n'; }).join(""));
+    var draw = ffBox("ff-draw", 170, ffHead("✏️ Draw it yourself.") + '    <div style="flex:1 1 0;min-height:0;display:flex;gap:14px;margin-top:6px;">\n' +
+      kinds.map(function (k) { return '      <div class="ff-cell" data-k="' + k + '" style="flex:1 1 0;min-width:0;display:flex;flex-direction:column;gap:6px;"><div style="flex-shrink:0;font-size:14px;font-weight:700;line-height:1.35;color:' + FF_INK + ';">' + FF_LNA[k][1] +
+        '</div><div style="flex:1 1 0;min-height:0;border:2px dashed #94a3b8;border-radius:8px;"></div></div>\n'; }).join("") + '    </div>\n');
+    return [find, draw.replace("min-height:170px;", "min-height:170px;max-height:" + (kinds.length > 1 ? 300 : 330) + "px;")];
+  }
+  var ffLnaPage0 = (typeof lnaPage === "function") ? lnaPage : null, ffLnaGuide0 = (typeof lnaGuide === "function") ? lnaGuide : null;
+  if (ffLnaPage0) lnaPage = function (o, w) {
+    var add = ffLnaFill(w); if (!add.length) return ffLnaPage0(o, w);
+    return ouPage(o, w.young ? "Shape Parts" : "Lines and Angles", w.boxes.map(function (bx) { return ouBox(bx.label, ouCells(bx.cells)); }).concat(add));
+  };
+  if (ffLnaGuide0) lnaGuide = function (w) {
+    var g = ffLnaGuide0(w); if (!ffLnaFill(w).length) return g;
+    return [g[0], g[1] + " The 🔎 Find it and ✏️ Draw it boxes have no one right answer: ask your child to show you and tell why."];
+  };
+
+  
+  function ffArtOn(w) { return ffOn() && !!w && !w.pic && !(w.hunt && w.hunt.length) && Array.isArray(w.words) && w.words.length > 0; }
+  var FF_ART_DRAW = "Make a picture of your own. Under it, write one sentence about it that uses one of your art words.";
+  function ffArtLook(w) {
+    var row = function (q, cls) { return '    <div class="' + cls + '" style="display:flex;align-items:flex-end;gap:10px;"><span style="font-size:15.5px;font-weight:800;color:var(--art-ink);white-space:nowrap;">' + q + '</span><span class="art-line" style="flex:1 1 0;min-width:60px;height:28px;border-bottom:2px solid var(--art-dark);"></span></div>\n'; };
+    return '  <div class="art-look ff-art" style="flex-shrink:0;background:#fff;border:2px solid var(--art-light);border-radius:12px;padding:8px 14px 10px;display:flex;flex-direction:column;gap:8px;">\n    <div style="font-size:15px;font-weight:800;color:var(--art-dark);">👀 Look and tell — my art words at work</div>\n' +
+      '    <div class="art-steps" style="font-size:14.5px;line-height:1.45;font-weight:600;color:var(--art-ink);background:var(--art-pale);border-radius:9px;padding:6px 12px;">1. Choose a real picture: one on a wall, in a book or on a box. &nbsp; 2. Look at it for one whole minute. &nbsp; 3. Answer in your own words.</div>\n' +
+      row("The picture I chose:", "ff-art-pick") +
+      w.words.slice(0, 3).map(function (x) { return row('<b style="color:var(--art-dark);">' + lbEsc(x.w) + '</b> means', "ff-art-means") + row("In my picture:", "ff-art-show"); }).join("") + '  </div>\n';
+  }
+  var ffArtPage0 = (typeof artLbPage === "function") ? artLbPage : null, ffArtGuide0 = (typeof artGuide === "function") ? artGuide : null;
+  if (ffArtPage0) artLbPage = function (o, w) {
+    if (!ffArtOn(w)) return ffArtPage0(o, w);
+    var w2 = Object.assign({}, w, { draw: w.draw && w.draw.word ? w.draw : { text: FF_ART_DRAW, word: "" } });
+    var pg = ffArtPage0(o, w2), at = pg.indexOf('  <div class="art-draw"'); if (at < 0) return ffArtPage0(o, w);
+    return pg.slice(0, at) + ffArtLook(w) + pg.slice(at);
+  };
+  if (ffArtGuide0) artGuide = function (w) {
+    var g = ffArtGuide0(w); if (!ffArtOn(w)) return g;
+    return [g[0], g[1].replace(". This week is an art word hunt.", ". This week your child picks a real picture and tells about it with this week’s art words. Each word’s meaning is at the back; their own words count when the idea is right.")];
+  };
   
   
   
@@ -22524,9 +22743,16 @@ ${luFooter("Howe Academy · Teaching Companion · Not for Kidc", "Week " + weekN
   
   
   
+  
+  
+  
+  
+  
   var MPG_LIB = null;                                       
   var MPG_BANDS = { "3-4": 1, "5-6": 1, "7-8": 1 };
   var MPG_PICTURE = { draw: 1, hop: 1 };                    
+  var MPG_OLDER_BANDS = { "5-6": 1, "7-8": 1 };
+  var MPG_OLDER = { family: 1, array: 1, share: 1 };        
   function mpgYoung(K) { var st = (K && K.stages) || [1, 99]; return !!K && ((K.own !== true && st[0] < 6) || MPG_PICTURE[K.id] === 1); }
   
   if (typeof nbLibGen === "function" && typeof lbMpWeek === "function" && typeof mpWeek === "function") {
@@ -22541,6 +22767,12 @@ ${luFooter("Howe Academy · Teaching Companion · Not for Kidc", "Week " + weekN
       if (play && !(lv >= 1)) lv = parseInt(play.stage, 10);
       if (!xpOk || !MPG_BANDS[MPG_LIB] || !(lv >= 7)) return mpgWeek0(ctx, days, kid, wn, xpOk);
       var all = MP_KINDS, w = null, want = Math.min((Array.isArray(days) ? days : []).length, MP_MOST);
+      if (MPG_OLDER_BANDS[MPG_LIB] && lv >= 8) {
+        MP_KINDS = all.filter(function (K) { return !mpgYoung(K) && !(K && MPG_OLDER[K.id] === 1); });
+        try { w = mpgWeek0(ctx, days, kid, wn, xpOk); } finally { MP_KINDS = all; }
+        if (w && Array.isArray(w.asks) && w.asks.length >= want) return w;
+        w = null;
+      }
       MP_KINDS = all.filter(function (K) { return !mpgYoung(K); });
       try { w = mpgWeek0(ctx, days, kid, wn, xpOk); } finally { MP_KINDS = all; }
       if (w && Array.isArray(w.asks) && w.asks.length >= want) return w;

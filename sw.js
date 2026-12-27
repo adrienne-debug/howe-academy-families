@@ -4,8 +4,13 @@
 
 
 
+
+
+
+
 const SITE = (() => { try { return new URL(self.registration.scope).pathname; } catch (e) { return '/'; } })();
 const CACHE = 'ha-shell-v2:' + SITE;
+
 const FALLBACK = 'ha-index-fallback';
 const CFG_FALLBACK = 'ha-family-config-fallback';   
 
