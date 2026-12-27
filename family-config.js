@@ -3,7 +3,7 @@
 window.HA_FAMILY = {
   edition: "home",
   firebase: {
-    apiKey: "PASTE-KEY-HERE",
+    apiKey: "AIzaSyB58mMov-pctBVXUrpN8I28hraUyRF2X80",
     authDomain: "howe-academy-families.firebaseapp.com",
     databaseURL: "https://howe-academy-families-default-rtdb.firebaseio.com",
     projectId: "howe-academy-families"
