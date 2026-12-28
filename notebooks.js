@@ -773,6 +773,11 @@
   
   
   
+  
+  
+  
+  
+  
   var MYP_THEME = { accent: "#2563eb", ink: "#0f172a", muted: "#64748b", font: "'DM Sans','Nunito',Arial,sans-serif", bg: "#eff6ff" };
   function mypEsc(s) { return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
   function mypUrl(u) { return (typeof u === "string" && /^(data:image\/[a-z0-9.+-]+;base64,|https:\/\/)[^"'<>\s]*$/i.test(u)) ? u : ""; }
@@ -805,16 +810,62 @@
     var sets = mypSets(ctx); if (!sets.length) return ctx;
     var wk = parseInt(String(ctx.weekNum == null ? "" : ctx.weekNum).replace(/\D/g, ""), 10) || 1;
     var G = ctx.weekData ? (Array.isArray(ctx.weekData) ? ctx.weekData[0] : ctx.weekData) : null, dates = (G && G.dates) || {};
-    return Object.assign({}, ctx, { _myp: { wk: wk, dates: dates, sets: sets.map(function (s) {
+    var made = sets.map(function (s) {
       var total = parseInt(s.total, 10); if (!(total > 0)) total = Object.keys((s.pages && s.pages.day) || {}).length;
       var own = mypList(s.days).filter(function (d) { return NB_TAG_DAYS.indexOf(d) >= 0; });   
       return { id: String(s.id), title: String(s.title == null || s.title === "" ? "My pages" : s.title), src: s, total: total, fun: s.kind === "fun", days: own.length ? own : null, start: total > 0 ? dgStart(s.cursor, wk, total) : 0, byDay: {}, order: [], ns: [], over: 0 };
-    }) } });
+    });
+    
+    var boxes = mypList(ctx.myBoxes).filter(function (b) { return b && typeof b === "object" && b.on !== false && /^[A-Za-z0-9_-]{1,40}$/.test(String(b.id == null ? "" : b.id)); }).map(function (b) {
+      var n = MYP_LAYOUTS[String(b.layout)] ? String(b.layout) : "2", own = mypList(b.days).filter(function (d) { return NB_TAG_DAYS.indexOf(d) >= 0; }), slots = [], ids = mypList(b.boxes);
+      for (var i = 0; i < MYP_LAYOUTS[n].n; i++) { var S = null; for (var j = 0; j < made.length; j++) if (made[j].id === String(ids[i]) && !made[j].boxed) { S = made[j]; S.boxed = true; break; } slots.push(S); }
+      return { id: String(b.id), title: String(b.title == null || b.title === "" ? "My page of boxes" : b.title), layout: n, days: own.length ? own : null, slots: slots, placed: false };
+    }).filter(function (B) { return B.slots.some(Boolean); });
+    return Object.assign({}, ctx, { _myp: { wk: wk, dates: dates, sets: made, boxes: boxes } });
+  }
+  var MYP_LAYOUTS = {   
+    "2": { n: 2, grid: "grid-template-columns:1fr;grid-template-rows:1fr 1fr;", big: -1 },
+    "3": { n: 3, grid: "grid-template-columns:1fr 1fr;grid-template-rows:3fr 2fr;", big: 0 },
+    "4": { n: 4, grid: "grid-template-columns:1fr 1fr;grid-template-rows:1fr 1fr;", big: -1 }
+  };
+  
+  function mypTake(S, day) {
+    if (S.start < 1) return 0;
+    var n = S.byDay[day];
+    if (n == null) { n = S.start + S.order.length; if (n > S.total) { S.over++; return 0; } S.byDay[day] = n; S.order.push(day); S.ns.push(n); }
+    return n;
+  }
+  function mypBoxPage(B, cells, d, wk) {
+    var L = MYP_LAYOUTS[B.layout], t = mypEsc(B.title);
+    var grid = cells.map(function (c, i) {
+      var span = (L.big === i) ? "grid-column:1 / 3;" : "", inner = "";
+      if (c && c.n) { var st = mypEsc(c.S.title), u = mypUrl(c.url);
+        inner = '<div style="flex-shrink:0;font-family:' + MYP_THEME.font + ';font-size:8px;font-weight:700;color:' + MYP_THEME.muted + ';letter-spacing:0.04em;padding:0 2px 2px;">' + st + ' · page ' + c.n + '</div>' +
+          '<div style="flex:1;min-height:0;position:relative;">' + (u ? '<img src="' + u + '" alt="' + st + ' page ' + c.n + '" style="position:absolute;top:0;left:0;width:100%;height:100%;object-fit:contain;display:block;"/>' :
+            '<div style="position:absolute;top:0;left:0;right:0;bottom:0;display:flex;align-items:center;justify-content:center;text-align:center;font-family:' + MYP_THEME.font + ';font-size:10px;color:' + MYP_THEME.muted + ';">' + st + '<br>page ' + c.n + '<br>the picture did not load</div>') + '</div>'; }
+      return '<div data-myp-box="' + (i + 1) + '" style="' + span + 'min-width:0;min-height:0;display:flex;flex-direction:column;border:1.5px solid #cbd5e1;border-radius:8px;padding:4px;box-sizing:border-box;overflow:hidden;">' + inner + '</div>';
+    }).join("");
+    return dgSheet(t + " · " + cap(d.day),
+      dgStripHtml(MYP_THEME, "📎 " + t, cap(d.day) + (d.date ? " · " + mypEsc(d.date) : "") + " · Week " + wk) +
+      '<div style="flex:1;min-height:0;display:grid;' + L.grid + 'gap:8px;margin-top:6px;">' + grid + '</div>');
+  }
+  
+  function mypBoxPages(ctx, M, day, tag, only) {
+    var out = [];
+    (only || M.boxes || []).forEach(function (B) {
+      if (B.days && B.days.indexOf(day) < 0) return;
+      var cells = B.slots.map(function (S) { if (!S) return null; var n = mypTake(S, day), imgs = (S.src.pages && S.src.pages.day) || {}; return n ? { S: S, n: n, url: imgs[n] || imgs[String(n)] || "" } : null; });
+      if (!cells.some(Boolean)) return;
+      if (!only) B.placed = true;
+      out.push(tag(ctx, mypBoxPage(B, cells, { day: day, date: String(M.dates[day] || "") }, M.wk), day, "📎 " + B.title));
+    });
+    return out.join("\n\n");
   }
   
   function mypDayPages(ctx, M, day, tag, fun, only) {   
     var out = [];
     (only || M.sets).forEach(function (S) {
+      if (S.boxed) return;   
       if (fun != null && S.fun !== fun) return;
       if (S.start < 1) return;   
       if (S.days && S.days.indexOf(day) < 0) return;   
@@ -833,6 +884,7 @@
       var out = mypTag0(ctx, html, day, name), M = ctx && ctx._myp;
       if (!M || (name !== "Daily page" && name !== "Brain break") || typeof html !== "string" || !html || NB_TAG_DAYS.indexOf(day) < 0) return out;
       var more = mypDayPages(ctx, M, day, mypTag0, name === "Brain break");   
+      if (name === "Daily page") { var bx = mypBoxPages(ctx, M, day, mypTag0); if (bx) more = more ? more + "\n\n" + bx : bx; }   
       return more ? out + "\n\n" + more : out;
     };
   }
@@ -851,10 +903,14 @@
       Object.keys(S.made).forEach(function (d) { var cut = "\n\n" + S.made[d], at = res.student.indexOf(cut), more = at < 0 ? -1 : res.student.indexOf(cut, at + cut.length);
         while (more >= 0) { res.student = res.student.slice(0, more) + res.student.slice(more + cut.length); more = res.student.indexOf(cut, at + cut.length); } });
     });
-    var idle = M.sets.filter(function (S) { return !S.order.length; });   
+    var idle = M.sets.filter(function (S) { return !S.order.length && !S.boxed; }), idleBoxes = (M.boxes || []).filter(function (B) { return !B.placed; });   
     if (idle.length) {
       var late = days.map(function (d) { return mypDayPages(ctx, M, d, nbTag, null, idle); }).filter(Boolean).join("\n\n");
       if (late) res.student = mypInsert(res.student, late);
+    }
+    if (idleBoxes.length) {   
+      var lateB = days.map(function (d) { return mypBoxPages(ctx, M, d, nbTag, idleBoxes); }).filter(Boolean).join("\n\n");
+      if (lateB) res.student = mypInsert(res.student, lateB);
     }
     M.sets.forEach(function (S) {
       if (S.start < 1 || !S.order.length) return;
@@ -12904,6 +12960,7 @@
   
   
   
+  
   var FF_BANDS = { "5-6": 1, "7-8": 1 }, ffBand = "", FF_INK = "#1e293b";
   var ffGen0 = (typeof generateLibrary === "function") ? generateLibrary : null;
   if (ffGen0) generateLibrary = function (ctx, band) { var was = ffBand; ffBand = band; try { return ffGen0(ctx, band); } finally { ffBand = was; } };
@@ -13049,6 +13106,219 @@
     var g = ffArtGuide0(w); if (!ffArtOn(w)) return g;
     return [g[0], g[1].replace(". This week is an art word hunt.", ". This week your child picks a real picture and tells about it with this week’s art words. Each word’s meaning is at the back; their own words count when the idea is right.")];
   };
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  var FF_LOW = { "1-2": 1, "3-4": 1 };
+  function ffLow() { return !!FF_LOW[ffBand]; }
+  
+  function ffMore(rows) {
+    if (!rows.length) return "";
+    var young = ffBand === "1-2", n = rows.length, F = Math.round((44 + 62 * n) * (young ? 1.35 : 1)), D = F + 10 + 130, T = F + 20 + 330, tag = n + (young ? "y" : "");
+    var find = ffBox("ff-find ff-mf" + tag, 0, ffHead("🔎 Find it around you — real things, not pictures.") +
+      rows.map(function (r) { return ffAsk(r[1]).replace('class="ff-ask"', 'class="ff-ask" data-k="' + r[0] + '"') + '    ' + ffLines(1, 30) + '\n'; }).join(""));
+    var draw = ffBox("ff-draw ff-md" + tag, 1, ffHead("✏️ Draw it yourself.") + '    <div style="flex:1 1 0;min-height:0;display:flex;gap:14px;margin-top:6px;">\n' +
+      rows.map(function (r) { return '      <div class="ff-cell" data-k="' + r[0] + '" style="flex:1 1 0;min-width:0;display:flex;flex-direction:column;gap:6px;"><div style="flex-shrink:0;font-size:14px;font-weight:700;line-height:1.35;color:' + FF_INK + ';">' + r[2] +
+        '</div><div style="flex:1 1 0;min-height:0;border:2px dashed #94a3b8;border-radius:8px;"></div></div>\n'; }).join("") + '    </div>\n').replace("flex:1 1 0;min-height:1px;", "flex:2 1 0;min-height:0;max-height:340px;");
+    var tell = ffBox("ff-tell ff-mt" + tag, 1, ffHead(young ? "✍️ Tell about it — write one sentence about what you found or drew. Read it to a grown-up." : "✍️ Tell about it — write 2 or 3 sentences about what you found or drew. Use a word from this page. Read it to a grown-up.") +
+      '    <div style="flex:1 1 0;min-height:0;overflow:hidden;display:flex;flex-direction:column;">' + ffLines(young ? 3 : 6, 30).split("flex-shrink:0;height:30px;").join("flex:1 0 30px;max-height:44px;") + '</div>\n').replace("flex:1 1 0;min-height:1px;", "flex:1 1 0;min-height:0;max-height:" + (young ? 200 : 300) + "px;");
+    return '  <div class="ff-slot ff-more" style="flex:1 1 0;min-height:0;container-type:size;container-name:ffm;display:flex;flex-direction:column;gap:10px;justify-content:flex-start;">\n' + find + draw + tell +
+      '  <style>@container ffm (max-height:' + F + 'px){.ff-mf' + tag + '{display:none!important}}@container ffm (max-height:' + D + 'px){.ff-md' + tag + '{display:none!important}}@container ffm (max-height:' + T + 'px){.ff-mt' + tag + '{display:none!important}}</style></div>\n';
+  }
+  
+  function ffRows(kinds, table) {
+    var out = [];
+    kinds.forEach(function (k) {
+      var r = (ffBand === "1-2" && FF_YOUNG[k]) || table[k]; if (!r || out.length >= 2) return;
+      if (out.some(function (x) { return x[0] === k || x[1] === r[0]; })) return;
+      out.push([k, r[0], r[1]]);
+    });
+    return out;
+  }
+  
+  function ffPut(pg, add) {
+    var at = add ? pg.lastIndexOf('</div>\n</div>\n<div style="flex-shrink:0;border-top:') : -1;
+    return at < 0 ? pg : pg.slice(0, at) + add + pg.slice(at);
+  }
+  var FF_NOTE = " The 🔎 Find it, ✏️ Draw it and ✍️ Tell about it boxes are more to do with the same cards and have no one right answer: ask your child to show you and tell why.";
+  function ffBoxKinds(w) { return (w && Array.isArray(w.boxes) && w.boxes.length && w.boxes.length <= 2) ? w.boxes.map(function (b) { return b.kind; }) : []; }
+  
+  function ffWrap(page0, guide0, rowsOf) {
+    return [function (o, w) { var pg = page0(o, w); return ffLow() ? ffPut(pg, ffMore(rowsOf(w))) : pg; },
+      function (w) { var g = guide0(w); return (ffLow() && rowsOf(w).length && Array.isArray(g) && typeof g[1] === "string") ? [g[0], g[1] + FF_NOTE] : g; }];
+  }
+  
+  var FF_YOUNG = {
+    sc: ["Find 3 flat shapes at home. Write or draw each one. Count its sides.", "Draw a shape with straight sides. Write how many sides and corners."],
+    pr: ["Find 2 boxes at home. Write what is in each one.", "Draw one of the boxes you found."],
+    cmp: ["Find a spoon and a fork. Put them side by side. Write which is longer.", "Draw something long and something short. Circle the longer one."],
+    blk: ["Line up blocks or paper clips along a book. Write how many long it is.", "Draw your shoe. Write how many blocks or paper clips long it is."]
+  };
+
+  
+  if (ffLnaPage0) (function () {
+    var page5 = lnaPage, guide5 = lnaGuide, rowsOf = function (w) { return ffRows(ffBoxKinds(w), FF_LNA); }, wr = ffWrap(page5, guide5, rowsOf);
+    lnaPage = wr[0]; if (ffLnaGuide0) lnaGuide = wr[1];
+  })();
+
+  
+  var FF_FRN = {
+    eq: ["Find something cut into equal parts (a window, a bar, a door with panels). Write what it is and how many parts.", "Draw a shape. Cut it into equal parts. Write how many parts there are."],
+    part: ["Fold a sheet of paper in half, then in half again. Open it. Write how many equal parts you see.", "Draw a sandwich. Cut it into equal parts and color one part. Write what part you colored."],
+    frac: ["Find something that comes in equal parts (an egg carton, a muffin tin). Write what it is and how many parts it has.", "Draw a shape. Cut it into equal parts and color some. Write the fraction you colored."],
+    line: ["Fold a strip of paper into equal parts. Write a fraction on each fold, in order. Write the last one here.", "Draw a number line from 0 to 1. Mark one fraction from this page on it."],
+    equiv: ["Fold a sheet of paper in half and color one half. Fold it in half again and open it. Write how many fourths are colored.", "Draw two bars the same size. Color them to show two fractions that are the same amount."],
+    cmp: ["Fill two glasses that are the same: one half full, one a fourth full. Write which holds more.", "Draw two bars the same size. Color a different fraction of each. Circle the bigger one."],
+    mixed: ["Use paper plates or circles of paper to show one whole and one half. Write it as a mixed number.", "Draw wholes and a part to show a mixed number of your own. Write the number."],
+    add: ["Cut a strip of paper into fourths. Push 1 fourth and 2 fourths together. Write the adding sentence you made.", "Draw a bar that shows one of the adding or subtracting problems on this page."],
+    times: ["Fold a sheet of paper into fourths. Color 3 of the fourths, one at a time. Write it as a times sentence.", "Draw a picture that shows one of the times problems on this page."],
+    ten: ["Line up 10 things that are alike (coins, blocks, crayons). Push 3 away. Write the decimal for the 3.", "Draw a bar cut into 10 equal parts. Color some. Write the decimal."],
+    hun: ["Count out some pennies, fewer than 100. Write them as a decimal part of a dollar.", "Draw 10 dimes. Color some. Write the part of a dollar you colored as a decimal."],
+    dcmp: ["Find two prices on things at home or in an ad. Write both. Circle the bigger one.", "Draw two bars cut into 10 parts. Color a different number of parts in each. Write both decimals."],
+    dline: ["Look at a centimeter ruler. The little marks are tenths. Measure something small. Write how long it is as a decimal.", "Draw a number line from 0 to 1 with 10 jumps. Mark one decimal from this page on it."],
+    money: ["Find some coins. Count them. Write the amount with a dollar sign and a decimal point.", "Draw coins that make one amount from this page."],
+    tb: ["Find something cut into equal parts (a pizza, a window, a bar). Write how many equal parts make the whole.", "Draw a shape. Cut it into equal parts and color some. Write the two numbers: equal parts, and parts colored."]
+  };
+  if (typeof frnLbPage === "function" && typeof frnLbGuide === "function") (function () {
+    var wr = ffWrap(frnLbPage, frnLbGuide, function (w) { return ffRows(ffBoxKinds(w), FF_FRN); });
+    frnLbPage = wr[0]; frnLbGuide = wr[1];
+  })();
+
+  
+  var FF_MEA = {
+    cmp: ["Find 2 things at home, like a spoon and a fork. Put them side by side. Write which is longer.", "Draw something long and something short. Circle the longer one."],
+    blk: ["Line up blocks or paper clips along a book. Write how many long the book is.", "Draw your shoe. Write how many blocks or paper clips long it is."],
+    "in": ["Use a ruler. Measure 2 things in inches. Write each thing and how long it is.", "Use a ruler. Draw a line 3 inches long and a line 5 inches long. Label them."],
+    cm: ["Use a ruler. Measure 2 small things in centimeters. Write each thing and how long it is.", "Use a ruler. Draw a line 4 centimeters long and a line 9 centimeters long. Label them."],
+    dif: ["Measure 2 things with a ruler. Write how long each one is and how much longer the long one is.", "Use a ruler. Draw 2 lines. Write how long each one is and the difference."],
+    tal: ["Ask 4 people which they like best: apples, bananas or grapes. Make a tally mark for each answer. Write which won.", "Draw a tally chart of the shoes by your door: one row for each color."],
+    pic: ["Count the forks, the spoons and the knives in a drawer. Write the three numbers.", "Draw a picture graph of what you counted: 1 circle for each one."],
+    bar: ["Count the windows, the doors and the chairs in one room. Write the three numbers.", "Draw a bar graph of what you counted. Label each bar."],
+    hvy: ["Hold one thing in each hand, like a book and a spoon. Write which is heavier.", "Draw something heavy and something light. Circle the heavier one."],
+    cap: ["Find 2 cups or bowls. Fill one with water and pour it into the other. Write which holds more.", "Draw something that holds a lot and something that holds a little. Circle the one that holds more."],
+    siz: ["Find a real thing about as big as each unit on this page. Write each thing next to its unit.", "Draw one of the things you found. Write about how big it is."],
+    unt: ["Pick 3 things at home: one small, one big, one heavy. Write the unit you would measure each one with.", "Draw one of them. Write its unit and your best guess for its measure."],
+    chg: ["Measure something longer than 1 foot in inches. Write it in inches, then in feet and inches.", "Draw what you measured. Label it both ways."],
+    per: ["Measure each side of a book cover with a ruler. Add the sides. Write its perimeter.", "Use a ruler. Draw a rectangle. Write the length of each side and its perimeter."],
+    are: ["Cover a book with sticky notes or cards that are all the same, with no gaps. Write how many it takes.", "Draw a rectangle made of squares. Write its area in squares."],
+    scl: ["Count the books on 3 shelves or in 3 stacks. Write the three numbers.", "Draw a bar graph of what you counted. Let each box stand for 2."],
+    plt: ["Measure 5 pencils or crayons to the nearest inch. Write the 5 lengths.", "Draw a line plot of the lengths: one X above each number."],
+    ela: ["Write the time you start a meal today and the time you finish. Write how long it took.", "Draw two clocks: one for the start of your school day and one for its end. Write how much time passes."]
+  };
+  if (typeof meaLbPage === "function" && typeof meaLbGuide === "function") (function () {
+    var wr = ffWrap(meaLbPage, meaLbGuide, function (w) { return ffRows(ffBoxKinds(w), FF_MEA); });
+    meaLbPage = wr[0]; meaLbGuide = wr[1];
+  })();
+
+  
+  var FF_GM = {
+    rose: ["Ask a grown-up which way is north from your front door. Write one thing you see to the north and one to the south.", "Draw a map of a room in your home. Put a compass rose on it."],
+    scale: ["Find a map in a book, on a wall or on a phone with a grown-up. Find its scale. Write what it says.", "Draw a map of your street. Give it a scale of your own: 1 inch stands for ___."],
+    grid: ["Find a map with a grid, or a game board with letters and numbers. Write the square one thing is in.", "Draw a grid with letters across and numbers down. Draw 3 things on it. Write the square each one is in."],
+    land: ["Write 2 landforms or bodies of water near where you live, or that you have visited.", "Draw one landform from this page. Label it."],
+    region: ["Find your state on a map of the United States. Write its region and one state that touches it.", "Draw the shape of your state or of one near it. Label it."],
+    state: ["Ask a grown-up one thing your state is known for. Write it.", "Draw the shape of your state. Put a star about where you live."]
+  };
+  if (typeof gmLbPage === "function" && typeof gmLbGuide === "function") (function () {
+    var wr = ffWrap(gmLbPage, gmLbGuide, function (w) { return ffRows(ffBoxKinds(w), FF_GM); });
+    gmLbPage = wr[0]; gmLbGuide = wr[1];
+  })();
+
+  
+  var FF_CLK = { clk: ["Move the hands of a real or toy clock to each time on this page. Write the time you liked making best.", "Pick one time on this page. Draw a clock that shows it. Draw what you might be doing then."] };
+  function ffClkRows(w) {
+    if (!w || !Array.isArray(w.read) || !Array.isArray(w.draw) || !(w.read.length + w.draw.length)) return [];
+    return (Math.ceil(w.read.length / 3) + Math.ceil(w.draw.length / 3) <= 2) ? ffRows(["clk"], FF_CLK) : [];
+  }
+  if (typeof clkLbPage === "function" && typeof clkLbGuide === "function") (function () {
+    var wr = ffWrap(clkLbPage, clkLbGuide, ffClkRows);
+    clkLbPage = wr[0]; clkLbGuide = wr[1];
+  })();
+
+  
+  var FF_WST = {
+    sight: ["Open a book you are reading. Hunt for these words. Write the one you found the most times.", "Pick one word from this page. Draw a picture of a sentence that uses it. Write the sentence under it."],
+    syl: ["Open a book you are reading. Find a word with two syllables. Write it with a line where it splits.", "Pick one word from this page. Draw what it means. Write the word in its parts under your picture."]
+  };
+  function ffWstRows(w) {
+    if (!w || !Array.isArray(w.syl) || !Array.isArray(w.sight) || (w.syl.length && w.sight.length)) return [];
+    return ffRows([w.sight.length ? "sight" : "syl"], FF_WST);
+  }
+  if (typeof wstPage === "function" && typeof wstGuide === "function") (function () {
+    var wr = ffWrap(wstPage, wstGuide, ffWstRows);
+    wstPage = wr[0]; wstGuide = wr[1];
+  })();
+
+  
+  var FF_LAN_OWN = {
+    nouns: "Write a sentence of your own with two nouns. Circle both nouns.",
+    proper: "Write one common noun and one proper noun of your own. Label each.",
+    touch: "Write two nouns of your own: one you can touch and one you cannot touch.",
+    helping: "Write a sentence of your own with a helping verb. Circle it.",
+    linking: "Write a sentence of your own with a linking verb. Circle it.",
+    past: "Write a sentence of your own about yesterday. Circle the past tense verb.",
+    tense: "Write a sentence of your own about tomorrow. Under it, write past, present or future.",
+    plural: "Write a sentence of your own with a word that means more than one. Circle it.",
+    owns: "Write a sentence of your own that shows who owns something. Use an apostrophe.",
+    adj: "Write a sentence of your own with an adjective. Circle it.",
+    adv: "Write a sentence of your own with an adverb. Circle it.",
+    adjadv: "Write a sentence of your own with an adjective or an adverb. Circle it and write which it is.",
+    two: "Write a sentence of your own that compares two things.",
+    most: "Write a sentence of your own that compares three or more things.",
+    subject: "Write a sentence of your own. Underline its subject.",
+    predicate: "Write a sentence of your own. Underline its predicate.",
+    conj: "Write a sentence of your own with a conjunction. Circle it.",
+    kind: "Write a sentence of your own. Under it, write simple, compound or complex.",
+    commas: "Write a sentence of your own that needs commas. Put the commas in.",
+    quotes: "Write a sentence of your own that tells what someone said. Use quotation marks.",
+    title: "Write the title of a book you like with its capital letters.",
+    fits: "Write a sentence of your own that uses one of the words in the ovals.",
+    prep: "Write a sentence of your own with a preposition. Circle it.",
+    phrase: "Write a sentence of your own with a prepositional phrase. Underline it.",
+    dobj: "Write a sentence of your own with a direct object. Circle it.",
+    iobj: "Write a sentence of your own with an indirect object. Circle it.",
+    interj: "Write a sentence of your own that starts with an interjection.",
+    order: "Write a sentence of your own with two describing words in front of a noun. Read it out loud.",
+    whole: "Write one whole sentence of your own: not a fragment and not a run-on.",
+    runon: "Write two short sentences of your own that belong together. Keep them as two sentences."
+  };
+  
+  function ffLanLeft(w) {
+    var room = w.words.length ? 25.5 : 28, kinds = {};
+    w.jobs.forEach(function (j) { room -= LAN_KINDS[j.ki].w + (kinds[j.k] ? 0 : 1.5); kinds[j.k] = 1; });
+    return room;
+  }
+  function ffLanFill(w) {
+    if (!ffLow() || !w || !Array.isArray(w.jobs) || !w.jobs.length || !Array.isArray(w.words)) return "";
+    var left = ffLanLeft(w), kinds = [], h = "", own = "";
+    w.jobs.forEach(function (j) { if (kinds.indexOf(j.k) < 0 && FF_LAN_OWN[j.k] && kinds.every(function (k) { return FF_LAN_OWN[k] !== FF_LAN_OWN[j.k]; })) kinds.push(j.k); });
+    if (left >= 14) kinds.slice(0, left >= 19 ? 2 : 1).forEach(function (k) { own += ffAsk(FF_LAN_OWN[k]).replace('class="ff-ask"', 'class="ff-ask" data-k="' + k + '"') + '    ' + ffLines(2, 30) + '\n'; });
+    if (left >= 20) own += ffAsk("📖 Open a book you are reading. Find one sentence like the ones on this page. Copy it here.").replace('class="ff-ask"', 'class="ff-ask ff-hunt"') + '    ' + ffLines(2, 30) + '\n';
+    if (own) h += ffBox("ff-own", 0, ffHead("✍️ Now you — use what these cards teach.") + own);
+    h += '  <div class="ff-slot" style="flex:1 1 0;min-height:0;container-type:size;container-name:ffw;display:flex;flex-direction:column;">\n' + ffBox("ff-write", 1, ffHead("📝 Put it to work — write 3 or 4 sentences about something you did this week. Use what this page practiced at least two times, and circle each place you used it. Then read it to a grown-up.") +
+      '    <div style="flex:1 1 0;min-height:0;overflow:hidden;display:flex;flex-direction:column;">' + ffLines(12, 30).split("flex-shrink:0;height:30px;").join("flex:1 0 30px;") + '</div>\n' +
+      '    <div class="ff-check" style="flex-shrink:0;font-size:12.5px;font-weight:700;color:' + FF_INK + ';margin-top:9px;">Check your work: &nbsp;☐ capital letters &nbsp; ☐ end marks &nbsp; ☐ I circled where I used it &nbsp; ☐ I read it out loud</div>\n').replace("min-height:1px;", "min-height:0;") +
+      '  <style>@container ffw (max-height:' + FF_LAU_HIDE + 'px){.ff-write{display:none!important}}</style></div>\n';
+    return h;
+  }
+  if (typeof lanLbPage === "function" && typeof lanLbGuide === "function") (function () {
+    var page0 = lanLbPage, guide0 = lanLbGuide;
+    lanLbPage = function (o, w) { return ffPut(page0(o, w), ffLanFill(w)); };
+    lanLbGuide = function (w) { var g = guide0(w); return ffLanFill(w) ? [g[0], g[1] + " The ✍️ Now you and 📝 Put it to work boxes are your child’s own writing with what these cards teach: any correct sentence counts."] : g; };
+  })();
   
   
   
@@ -22748,11 +23018,21 @@ ${luFooter("Howe Academy · Teaching Companion · Not for Kidc", "Week " + weekN
   
   
   
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
   var MPG_LIB = null;                                       
   var MPG_BANDS = { "3-4": 1, "5-6": 1, "7-8": 1 };
   var MPG_PICTURE = { draw: 1, hop: 1 };                    
   var MPG_OLDER_BANDS = { "5-6": 1, "7-8": 1 };
-  var MPG_OLDER = { family: 1, array: 1, share: 1 };        
+  var MPG_OLDER = { family: 1, array: 1, share: 1, skip: 1 };   
   function mpgYoung(K) { var st = (K && K.stages) || [1, 99]; return !!K && ((K.own !== true && st[0] < 6) || MPG_PICTURE[K.id] === 1); }
   
   if (typeof nbLibGen === "function" && typeof lbMpWeek === "function" && typeof mpWeek === "function") {
@@ -22767,6 +23047,12 @@ ${luFooter("Howe Academy · Teaching Companion · Not for Kidc", "Week " + weekN
       if (play && !(lv >= 1)) lv = parseInt(play.stage, 10);
       if (!xpOk || !MPG_BANDS[MPG_LIB] || !(lv >= 7)) return mpgWeek0(ctx, days, kid, wn, xpOk);
       var all = MP_KINDS, w = null, want = Math.min((Array.isArray(days) ? days : []).length, MP_MOST);
+      if (MPG_LIB === "3-4" && parseInt(String((ctx && ctx.grade) || ""), 10) === 4) {   
+        MP_KINDS = all.filter(function (K) { return !mpgYoung(K) && !(K && K.id === "family"); });
+        try { w = mpgWeek0(ctx, days, kid, wn, xpOk); } finally { MP_KINDS = all; }
+        if (w && Array.isArray(w.asks) && w.asks.length >= want) return w;
+        w = null;
+      }
       if (MPG_OLDER_BANDS[MPG_LIB] && lv >= 8) {
         MP_KINDS = all.filter(function (K) { return !mpgYoung(K) && !(K && MPG_OLDER[K.id] === 1); });
         try { w = mpgWeek0(ctx, days, kid, wn, xpOk); } finally { MP_KINDS = all; }
@@ -23481,9 +23767,37 @@ ${luFooter("Howe Academy · Teaching Companion · Not for Kidc", "Week " + weekN
     YGP_STAY.forEach(function (k) { h = h.split(k).join(k.replace("font-size:", "font-size:" + YGP_KEEP)); });
     h = h.split(YGP_LABEL).join("font-size:14px;font-weight:800;");
     h = ygpSay(ygpLines(h, wide));
+    h = ygpLead(h);   
     h = h.replace(/font-size:\s*(\d+(?:\.\d+)?)px/g, function (m, n) { return "font-size:" + ygpPx(+n) + "px"; });
     return h.split(YGP_KEEP).join("");
   }
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  var YGP_UPROOM = 880;
+  function ygpRoom(fn) { var room0 = UP_ROOM; UP_ROOM = Math.min(UP_ROOM, YGP_UPROOM); try { return fn(); } finally { UP_ROOM = room0; } }   
+  function ygpLead(h) {
+    return h.replace(/ style="([^"]*)"/g, function (m, st) {
+      var f = /(?:^|;)\s*font-size:\s*(\d+(?:\.\d+)?)px/.exec(st), l = /(?:^|;)\s*line-height:\s*(\d+(?:\.\d+)?)px/.exec(st);
+      if (!f || !l) return m;
+      var up = ygpPx(+f[1]), lh = +l[1], want = Math.ceil(up * 1.15);
+      if (up <= +f[1] || lh >= want) return m;
+      var ht = /(?:^|;)\s*height:\s*(\d+(?:\.\d+)?)px/.exec(st);
+      if (ht && (+ht[1] < lh || +ht[1] - lh > 8)) return m;   
+      st = st.replace(/((?:^|;)\s*line-height:\s*)\d+(?:\.\d+)?px/, "$1" + want + "px");
+      if (ht) st = st.replace(/((?:^|;)\s*height:\s*)\d+(?:\.\d+)?px/, "$1" + (+ht[1] + want - lh) + "px");   
+      return ' style="' + st + '"';
+    });
+  }
+  
   
   function ygpBlocks(n, c) {
     var t = Math.floor(n / 10), o = n % 10, cols = Math.ceil(o / 5), x0 = t * 11 + (t && o ? 5 : 0), wd = Math.max(x0 + cols * 8, t * 11, 1), s = "", i, j;
@@ -23514,7 +23828,7 @@ ${luFooter("Howe Academy · Teaching Companion · Not for Kidc", "Week " + weekN
       return Object.assign({}, g, { build: function (c) {
         if (c && c.ageFit === false) return build0(c);
         var out; YGP_ON = true;
-        try { out = build0(c); } finally { YGP_ON = false; }
+        try { out = ygpRoom(function () { return build0(c); }); } finally { YGP_ON = false; }   
         if (!out || typeof out.student !== "string") return out;
         var gr = /^\s*(\d+)/.exec(String((c && c.grade) || ""));   
         var wide = c && c.writeLines === "wide" ? true : c && c.writeLines === "regular" ? false : !(gr && +gr[1] >= 2);   
