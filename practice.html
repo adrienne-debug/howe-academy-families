@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<meta name="robots" content="noindex"/>
+<title>Practice as a new mom</title>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;700&family=Fraunces:wght@600&display=swap" rel="stylesheet"/>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#111827;color:#fff;font-family:"DM Sans",system-ui,sans-serif;font-size:16px;line-height:1.5}
+main{max-width:440px;margin:0 auto;min-height:100vh;padding:28px 20px;display:flex;flex-direction:column}
+h1{font-family:"Fraunces",Georgia,serif;font-weight:600;font-size:26px;line-height:1.2;margin:26px 0 8px}
+.b{font-family:"Fraunces",Georgia,serif;font-size:17px}.b b{font-weight:600;color:#a5b4fc}
+p{color:#c7d2fe}ul{margin:18px 0 0 20px;color:#e0e7ff}li{margin-bottom:10px}
+#m{min-height:24px;margin:18px 0 8px;color:#fca5a5}
+button{width:100%;min-height:52px;border-radius:14px;font:700 16px "DM Sans",system-ui,sans-serif;cursor:pointer;margin-top:10px}
+.go{border:none;background:#a5b4fc;color:#111827}.no{border:1.5px solid #a5b4fc;background:none;color:#a5b4fc}
+button:focus-visible{outline:3px solid #fff;outline-offset:2px}button:disabled{opacity:.7}
+</style>
+</head>
+<body>
+<main>
+<div class="b">Howe <b>Academy</b></div>
+<h1>Practice as a new mom</h1>
+<p>This is the real set-up with a pretend family. You don’t need to sign in.</p>
+<ul><li>Use made-up names and any 4-digit code.</li><li>It’s kept only in this tab. Close the tab and it’s gone.</li><li>It can’t reach your own app or any family’s.</li></ul>
+<div id="m" role="alert"></div>
+<div id="btns"></div>
+</main>
+<script>
+(function(){
+  var DB='ha_practice_db', LS='ha_practice_ls', URL0='https://practice.invalid.firebaseio.com', $=function(i){ return document.getElementById(i); };
+  var ss=window.sessionStorage, why='', have=false;
+  try{ why=ss.getItem('ha_reload_why')||''; have=/"settings"/.test(ss.getItem(DB)||''); }catch(e){}
+  function say(t){ $('m').textContent=t; }
+  // Everything the app keeps on a device goes in this tab instead, so nothing here can touch another Howe Academy page on this device.
+  function wall(){
+    var box={}; try{ box=JSON.parse(ss.getItem(LS)||'{}')||{}; }catch(e){}
+    if(!box.ha_home_family) box.ha_home_family=JSON.stringify({familyId:'fam-practice',name:'Practice Family',dbUrl:URL0,roster:[]});
+    var t=null, off=false, keep=function(){ t=null; if(off) return; try{ ss.setItem(LS,JSON.stringify(box)); }catch(e){} }, soon=function(){ if(!t) t=setTimeout(keep,200); };
+    var api={getItem:function(k){ k=String(k); return Object.prototype.hasOwnProperty.call(box,k)?box[k]:null; },setItem:function(k,v){ box[String(k)]=String(v); soon(); },removeItem:function(k){ delete box[String(k)]; soon(); },clear:function(){ box={}; soon(); },key:function(i){ var a=Object.keys(box); return i<a.length?a[i]:null; }};
+    var pretend=new Proxy(api,{get:function(o,k){ if(k==='length') return Object.keys(box).length; if(k in api) return api[k]; return typeof k==='string'&&Object.prototype.hasOwnProperty.call(box,k)?box[k]:undefined; },set:function(o,k,v){ api.setItem(k,v); return true; },deleteProperty:function(o,k){ api.removeItem(k); return true; },has:function(o,k){ return k in api||Object.prototype.hasOwnProperty.call(box,k); },ownKeys:function(){ return Object.keys(box); },getOwnPropertyDescriptor:function(o,k){ return Object.prototype.hasOwnProperty.call(box,k)?{value:box[k],writable:true,enumerable:true,configurable:true}:undefined; }});
+    window.__practiceKeep=function(){ keep(); }; window.__practiceForget=function(){ off=true; try{ ss.removeItem(LS); ss.removeItem(DB); }catch(e){} };
+    Object.defineProperty(window,'localStorage',{configurable:true,get:function(){ return pretend; }});
+    Object.defineProperty(window,'indexedDB',{configurable:true,get:function(){ return undefined; }});
+    var real=window.fetch.bind(window); window.fetch=function(u,o){ var h=''; try{ h=new URL(typeof u==='string'?u:(u&&u.url)||String(u),location.href); }catch(e){} if(h&&(h.origin===location.origin||h.protocol==='data:'||h.protocol==='blob:')) return real(u,o); return Promise.reject(new Error('Practice page: stays off the internet')); };
+    if(window.localStorage!==pretend||window.indexedDB) throw new Error('wall');
+  }
+  function go(){
+    var b=document.querySelectorAll('button'); for(var i=0;i<b.length;i++) b[i].disabled=true; $('m').style.color='#c7d2fe'; say('Opening…');
+    fetch('index.html',{cache:'no-cache'}).then(function(r){ if(!r.ok) throw new Error('page'); return r.text(); }).then(function(h){
+      var E='</'+'script>', n=0, miss=[], swap=function(name,re,to){ var was=h; h=h.replace(re,to); if(h===was) miss.push(name); };
+      swap('db',/<script src="vendor-firebase-[a-z]+-v8\.js"><\/script>/g,function(){ return n++?'':'<script src="practice-db.js?v='+Date.now()+'">'+E; });
+      swap('config',/<script src="family-config\.js[^"]*"><\/script>/,function(){ return '<script>window.HA_FAMILY={edition:"home",firebase:{apiKey:"practice",authDomain:"practice.invalid",databaseURL:"'+URL0+'",projectId:"practice"}};'+E; });
+      swap('sw',/'serviceWorker' in navigator ?&& ?location\.protocol===?'https:'/,function(){ return 'false'; });
+      swap('hash',/\(function\(\)\{if\(location\.hostname==='localhost'[\s\S]*?\}\)\(\);/,function(){ return ''; });
+      if(miss.length||/vendor-firebase-[a-z]+-v8\.js"/.test(h)) throw new Error('changed: '+miss.join());
+      wall();
+      h=h.replace(/<title>[^<]*<\/title>/,'<title>Practice family</title>').replace('</head>',function(){ return '<style>body::after{content:"Practice";position:fixed;left:50%;top:0;transform:translateX(-50%);z-index:2147483647;pointer-events:none;background:#a5b4fc;color:#111827;font:700 10px/1 system-ui;padding:3px 8px 4px;border-radius:0 0 8px 8px}</style><script>window.addEventListener("pagehide",function(){ window.__practiceKeep(); });'+E+'</head>'; });
+      document.open(); document.write(h); document.close();
+    }).catch(function(e){ var b=document.querySelectorAll('button'); for(var i=0;i<b.length;i++) b[i].disabled=false; $('m').style.color=''; say('It didn’t open. Check the connection and tap again. If it keeps happening, tell Claude.'); try{ console.warn('[practice]',e); }catch(_){} });
+  }
+  function fresh(){ try{ Object.keys(ss).forEach(function(k){ if(/^ha_/.test(k)) ss.removeItem(k); }); }catch(e){} go(); }
+  function btn(t,c,f){ var b=document.createElement('button'); b.className=c; b.textContent=t; b.onclick=f; $('btns').appendChild(b); }
+  if(have&&why&&why!=='signout'){ try{ ss.removeItem('ha_reload_why'); }catch(e){} go(); return; }   // the app reloads itself once after "Start our school"
+  if(have){ btn('Keep going','go',go); btn('Start over','no',fresh); } else btn('Start','go',fresh);
+})();
+</script>
+</body>
+</html>

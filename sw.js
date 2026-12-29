@@ -72,7 +72,7 @@ self.addEventListener('fetch', (e) => {
   
   
   
-  const lazyM = req.method === 'GET' && /\/(duty|classes|games|env|geo|geoflags|house|us|us_pics_1|us_pics_2|bookset|draw|guest|sitter|meds|raceboard|la_unit|fullhouse|health|acttime|numcheck)\.js$/.exec(new URL(req.url).pathname);   
+  const lazyM = req.method === 'GET' && /\/(duty|classes|games|env|geo|geoflags|house|us|us_pics_1|us_pics_2|bookset|draw|guest|sitter|meds|raceboard|la_unit|setup|fullhouse|health|acttime|numcheck)\.js$/.exec(new URL(req.url).pathname);   
   if (lazyM) {
     const key = 'ha-lazy-' + lazyM[1];
     e.respondWith((async () => {
@@ -87,7 +87,7 @@ self.addEventListener('fetch', (e) => {
     })());
     return;
   }
-  if (!isDoc) return; 
+  if (!isDoc || /\/practice\.html/.test(req.url)) return; 
   e.respondWith((async () => {
     try {
       

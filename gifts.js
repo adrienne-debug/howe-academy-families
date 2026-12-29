@@ -78,6 +78,9 @@
 
 
 
+
+
+
 (function(){
 "use strict";
 let gfShF="all", gfShN=0, gfShKey="", gfData={}, gfOn=false, gfLoaded=false, gfOcc=null, gfView="people", gfPid=null, gfEdit=null, gfRoot=null, gfAh="", gfSelOn=false, gfSel={}, gfQuiet=null;
@@ -275,11 +278,11 @@ function occHead(o){
     '<button class="gf-tool gf-hdb" onclick="gfOccEdit()">✏️</button></div><div class="gf-bd"><div'+prcTag("occ")+'>'+bar(T)+'<div class="gf-line">'+sumLine(T)+'</div>'+
     '<div class="gf-line" style="color:#475569">'+T.count+' present'+(T.count===1?'':'s')+(T.count?' · '+counts(T):'')+'</div></div>'+
     dadSeesLine(o)+   
-    (o.closed?'<div class="gf-line" style="color:#64748b">📜 Past — ✏️ and untick Done to reopen it.</div>':'')+'</div></div>';   
+    (o.closed&&!clCard(o) ?'<div class="gf-line" style="color:#64748b">📜 Past — ✏️ and untick Done to reopen it.</div>':'')+'</div></div>';   
 }
 function daysTo(iso){const a=new Date(today()+"T12:00:00"),b=new Date(String(iso)+"T12:00:00");const d=Math.round((b-a)/864e5);return isNaN(d)?"":d>1?d+" days to go":d===1?"tomorrow":d===0?"today":"";}
 function peopleView(o){
-  let h=occHead(o)+hsCard(o) +stashCard(o);   
+  let h=occHead(o)+clCard(o) +hsCard(o) +stashCard(o);   
   const star=occStar(o);   
   if(star)h+=starCard(o,star)+othersBtn(o,star);
   const P=people().filter(p=>p.id!==star);
@@ -1197,9 +1200,10 @@ function grpWeight(gid){const ids=people().filter(p=>(p.group||"other")===gid).m
 function shPays(oid,gid){return pays(oid).filter(it=>it.pay.gid===gid).sort((a,b)=>(a.ts||0)-(b.ts||0));}
 function shOwn(oid,gid){return ((gfData.costs||{})[oid]||{})[gid]||null;}
 function shPrev(oid){   
-  const o=occ(oid),sort=x=>[x.kind||"other",x.kind==="birthday"?x.for||"":"",(x.kind||"other")==="other"?slug(String(x.name||"").replace(/\d+/g,"")):""].join("|");
-  return o&&o.date?occs().filter(x=>x.date&&x.date<o.date&&sort(x)===sort(o)).pop()||null:null;
+  const o=occ(oid);
+  return o&&o.date?occs().filter(x=>x.date&&x.date<o.date&&shSame(x,o)).pop()||null:null;
 }
+function shSame(x,o){const sort=x=>[x.kind||"other",x.kind==="birthday"?x.for||"":"",(x.kind||"other")==="other"?slug(String(x.name||"").replace(/\d+/g,"")):""].join("|");return sort(x)===sort(o);}
 function shPicked(oid,gid){const r=shOwn(oid,gid);if(r)return Object.keys(r.with||{}).filter(k=>r.with[k]);const p=shPrev(oid);return p?shWith(p.id,gid):[];}
 function shWith(oid,gid){const L=shPicked(oid,gid);shPays(oid,gid).forEach(it=>{if(L.indexOf(it.pay.who)<0)L.push(it.pay.who);});return L;}   
 function shTheirs(it){   
@@ -1324,8 +1328,13 @@ const SHC_TEST={sum:shSum,with:shWith,last:shLast,pays,offers:shOffers,theirs:sh
 
 
 function hsCard(o){
-  if(o.kind!=="christmas"||occs().some(x=>x.kind==="christmas"&&String(x.date||"")>String(o.date||"")))return "";
-  try{return giveMom()&&typeof hsvReady==="function"&&hsvReady()?window.hsvCard():"";}catch(e){return "";}
+  try{
+    if(!(giveMom()&&typeof hsvReady==="function"&&hsvReady()))return "";
+    const w=window.hsvWhose&&window.hsvWhose();   
+    if(w&&occ(w))return w===o.id?window.hsvCard():"";
+    if(o.kind!=="christmas"||occs().some(x=>x.kind==="christmas"&&String(x.date||"")>String(o.date||"")))return "";
+    return window.hsvCard();
+  }catch(e){return "";}
 }
 function gfHs(fresh){if(!window.hsvForm)return;gfEdit={kind:"hsave",id:"hs",form:window.hsvForm(fresh)};gfDraw();}
 function gfHsSet(k,v){   
@@ -1343,6 +1352,38 @@ function gfHsRepaint(data){
   if(!gfRoot||data&&(gfEdit||(document.activeElement||{}).id==="hsv-amt"))return;gfDraw();
 }
 Object.assign(window,{gfHs,gfHsSet,gfHsRepaint});
+
+
+
+
+
+let clLoading=false;
+function clSecs(o){const S=secsOf(o);if(!S.length)return null;const r={};S.forEach((s,i)=>{r[s.id]={emoji:s.emoji||"🎁",name:s.name||"Gifts",order:i};});return r;}   
+function clMom(){return giveMom()&&!kidsDev();}
+function clCard(o){
+  if(!clMom())return "";
+  if(!window.coCard){if(o.closed||o.from||(isIso(o.date)&&o.date<today()))clLoad();return "";}   
+  try{return window.coCard({oid:o.id});}catch(e){try{console.error("closeout",e);}catch(x){}return "";}
+}
+function clLoad(){
+  if(window.coCard||clLoading)return;clLoading=true;
+  const s=document.createElement("script");let gh=false;try{gh=/github\.io$/.test(location.hostname);}catch(e){}
+  s.src=gh?("closeout.js?v="+Date.now()):"closeout.js";
+  s.onload=()=>{clLoading=false;try{if(tab==="moms-plan"&&mpSubView==="gifts"&&!gfEdit&&!prcPatch())gfDraw();}catch(e){}};
+  s.onerror=()=>{setTimeout(()=>{clLoading=false;},60000);};
+  document.head.appendChild(s);
+}
+function clPut(up){   
+  Object.keys(up).forEach(p=>{const a=p.split("/");let o=gfData;
+    for(let i=0;i<a.length-1;i++){if(o[a[i]]==null||typeof o[a[i]]!=="object"){if(up[p]==null)return;o[a[i]]={};}o=o[a[i]];}
+    if(up[p]==null)delete o[a[a.length-1]];else o[a[a.length-1]]=JSON.parse(JSON.stringify(up[p]));});
+  write("gifts",up,"update");
+}
+window._gfClose={ok:clMom,ready:()=>{if(!clMom())return false;gfListen();return gfLoaded;},occs,occ,items,live,num,money,esc,plan,secs:clSecs,people,groups,person,names,pidsOf,occTot,groupTot,secsOf,today,toast,log,put:clPut,get:p=>p.split("/").reduce((o,k)=>o==null?null:o[k],gfData),notBought,
+  newId:base=>newId("occasions",slug(base)),same:shSame,
+  open:oid=>{if(occ(oid)){gfOcc=oid;try{HA_LS.setItem("ha_gf_occ",oid);}catch(e){}gfView="people";gfEdit=null;}},repaint:()=>{try{if(tab==="moms-plan"&&mpSubView==="gifts")gfDraw();}catch(e){}},
+  given:ids=>setStatus(ids,"given"),status:(id,k)=>setStatus([id],k),hold:id=>{const it=(gfData.items||{})[id];if(it&&it.occ!==GF_HOLD)saveUp(id,{occ:GF_HOLD,heldFrom:it.occ});},unhold:(id,oid)=>{const it=(gfData.items||{})[id];if(it&&it.occ===GF_HOLD)saveUp(id,{occ:oid,heldFrom:null});},
+  paid:(id,v)=>{if((gfData.items||{})[id])saveUp(id,{paid:v});}};
 
 
 
@@ -1589,8 +1630,10 @@ function sheetInner(){
 function gfStartOcc(kind,name,date,extra){   
   kind=GF_KINDS[kind]?kind:"other";const t=today();
   if(kind==="christmas"&&!name){const y=+t.slice(0,4)+((t.slice(5)>"12-25")?1:0);name="Christmas "+y;date=y+"-12-25";}
-  const secs={};GF_KINDS[kind].secs.forEach((s,i)=>{secs[s[0]]={emoji:s[1],name:s[2],order:i};});
+  let secs={};GF_KINDS[kind].secs.forEach((s,i)=>{secs[s[0]]={emoji:s[1],name:s[2],order:i};});
+  secs=clSecs(occs().filter(x=>shSame(x,Object.assign({kind,name},extra||{}))).pop())||secs;   
   const id=newId("occasions",slug(name));const rec=Object.assign({name,kind,date:date||"",secs,ts:Date.now()},extra||{});
+  {const p=occs().filter(x=>shSame(x,rec)&&String(x.date||"")<String(rec.date||"")).pop();if(p&&p.closed&&p.wrap&&!occs().some(x=>x.from===p.id))rec.from=p.id;}   
   node("occasions")[id]=rec;write("gifts/occasions/"+id,rec,"set");log("Started "+name);
   gfOcc=id;try{HA_LS.setItem("ha_gf_occ",id);}catch(e){}gfView="people";gfDraw();
 }
@@ -2718,8 +2761,10 @@ window._gfDadTest={shareLeft,dadLeftView,left:()=>gdLeft,shareMode,shareRaw,shar
 
 
 
+
+const CL_FROM=2, CL_TO=30;   
 const REM_DAYS=7, REM_EVE_HOUR=17, REM_ORDER_BY="12-15";
-const REM_KINDS=["eve","return","late","give","orderby","wrap","early","hidden"];   
+const REM_KINDS=["eve","return","late","give","orderby","wrap","early","hidden","close"];   
 const REM_WD=["Sun","Mon","Tue","Wed","Thu","Fri","Sat"], REM_MO=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
 let gfNowWant=false;   
 function isIso(v){return /^\d{4}-\d{2}-\d{2}$/.test(String(v||""));}
@@ -2772,6 +2817,8 @@ function giftReminders(t,hour){
     
     if(o.kind==="christmas"&&isIso(o.date)&&o.date<t&&md>="01-02"&&md<="01-10"&&+t.slice(0,4)===+o.date.slice(0,4)+1&&inHouse.length)
       add("hidden",o,inHouse.length,"where","🔎 "+plural(inHouse.length,"present")+" never got marked given — still hidden?");
+    
+    if(open&&dd!=null&&dd<=-CL_FROM&&dd>=-CL_TO&&o.kind!=="birthday"&&L.length)add("close",o,1,"people","🏁 "+(occWord(o)==="the day"?"Your last holiday":word)+" is over. Wrap it up and budget the next one");
   });
   return out.sort((a,b)=>REM_KINDS.indexOf(a.kind)-REM_KINDS.indexOf(b.kind)||String(a.date).localeCompare(String(b.date)));
 }
@@ -2787,7 +2834,7 @@ function gfRemGo(view,oid,quiet){
   if(!quiet){gfDraw();try{window.scrollTo(0,0);}catch(e){}}
 }
 function remCard(){   
-  if(!gfLoaded)return "";const R=giftReminders(today());if(!R.length)return "";
+  if(!gfLoaded)return "";const R=giftReminders(today()).filter(r=>r.kind!=="close"||r.occ!==curOcc()); if(!R.length)return "";
   if(typeof document!=="undefined"&&document.getElementById&&!document.getElementById("gf-rem-style")){try{const s=document.createElement("style");s.id="gf-rem-style";s.textContent=REM_CSS;document.head.appendChild(s);}catch(e){}}
   const many=occs().filter(o=>!o.closed).length>1,cur=curOcc();
   return '<div class="gf-card gf-rem"><div class="gf-bd">'+R.map(r=>'<button class="gf-remrow'+(!r.pid&&r.view===gfView&&r.occ===cur?" on":"")+'" onclick="'+(r.pid?'gfGiveGo(\''+esc(r.occ)+'\',\''+esc(r.pid)+'\')':'gfRemGo(\''+esc(r.view)+'\',\''+esc(r.occ)+'\')')+'"><span class="gf-pn">'+esc(r.pid?r.text.replace(/^📅 (.)/,(m,c)=>"📅 "+(giveWho(r.pid)||{}).name+": "+c.toLowerCase()):r.text)+
