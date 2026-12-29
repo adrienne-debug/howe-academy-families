@@ -63,6 +63,9 @@ button:focus-visible{outline:3px solid #fff;outline-offset:2px}button:disabled{o
   }
   function fresh(){ try{ Object.keys(ss).forEach(function(k){ if(/^ha_/.test(k)) ss.removeItem(k); }); }catch(e){} go(); }
   function btn(t,c,f){ var b=document.createElement('button'); b.className=c; b.textContent=t; b.onclick=f; $('btns').appendChild(b); }
+  // For Claude's own walks: #sample skips the first screen with two made-up children.
+  if(!have&&location.hash==='#sample'){ var fam=[{id:'nora',name:'Nora',color:'#1e3a5f',badge:'#dde1e7',schoolAge:true,grade:'2'},{id:'eli',name:'Eli',color:'#2d5a3d',badge:'#e0e6e2',schoolAge:true,grade:'5'}], P='fam-practice:', L={ha_home_family:JSON.stringify({familyId:'fam-practice',name:'Practice Family',dbUrl:URL0,roster:[]})};
+    L[P+'ha_family']=JSON.stringify(fam); L[P+'ha_app_pin']='2468'; L[P+'ha_mom_on']='1'; L[P+'ha_first_open']='1'; try{ ss.setItem(LS,JSON.stringify(L)); ss.setItem(DB,JSON.stringify({settings:{family:fam,pin:'2468'}})); have=true; }catch(e){} }
   if(have&&why&&why!=='signout'){ try{ ss.removeItem('ha_reload_why'); }catch(e){} go(); return; }   // the app reloads itself once after "Start our school"
   if(have){ btn('Keep going','go',go); btn('Start over','no',fresh); } else btn('Start','go',fresh);
 })();
